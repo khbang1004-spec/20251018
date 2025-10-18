@@ -1,0 +1,156 @@
+import React, { useState, useCallback } from 'react';
+import { StudentData } from '../types';
+
+interface FileUploadProps {
+  onDataLoaded: (data: StudentData[], fileName: string) => void;
+}
+
+const FileUpload: React.FC<FileUploadProps> = ({ onDataLoaded }) => {
+  const [error, setError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const parseData = (text: string): StudentData[] => {
+    const lines = text.trim().split('\n');
+    const studentData: StudentData[] = [];
+
+    for (const line of lines) {
+        const parts = line.trim().split(/[\s,]+/);
+
+        if (parts.length !== 6) continue;
+
+        if (isNaN(parseFloat(parts[1]))) {
+            console.log("Skipping header line:", line);
+            continue;
+        }
+
+        const dataPoint: StudentData = {
+            student_id: parts[0],
+            hours_studied: parseFloat(parts[1]),
+            sleep_hour: parseFloat(parts[2]),
+            attendance: parseFloat(parts[3]),
+            previous_exam_score: parseInt(parts[4], 10),
+            exam_score: parseFloat(parts[5]),
+        };
+
+        if (Object.values(dataPoint).some(val => val === null || (typeof val === 'number' && isNaN(val)))) {
+            console.warn("Skipping malformed data line:", line);
+            continue;
+        }
+
+        studentData.push(dataPoint);
+    }
+    return studentData;
+  };
+
+  const processFile = useCallback((file: File) => {
+    setError(null);
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const text = e.target?.result as string;
+      if (!text) {
+        setError("파일을 읽을 수 없습니다.");
+        return;
+      }
+      const parsedData = parseData(text);
+      if (parsedData.length === 0) {
+        setError("유효한 학생 데이터를 찾을 수 없습니다. 파일 형식을 확인해주세요. (예: S001 8 8.8 72.1 45 30.2)");
+      } else {
+        onDataLoaded(parsedData, file.name);
+      }
+    };
+    reader.onerror = () => {
+      setError("파일 읽기 중 오류가 발생했습니다.");
+    };
+    reader.readAsText(file);
+  }, [onDataLoaded]);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      processFile(e.target.files[0]);
+    }
+  };
+
+  const handleDragEnter = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+  }, []);
+
+  const handleDragLeave = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  }, []);
+  
+  const handleDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+  }, []);
+
+  const handleDrop = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      processFile(e.dataTransfer.files[0]);
+      e.dataTransfer.clearData();
+    }
+  }, [processFile]);
+
+
+  return (
+    <div className="min-h-screen bg-gray-900 text-gray-100 flex items-center justify-center p-4">
+      <div className="w-full max-w-2xl text-center">
+        <h1 className="text-4xl md:text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-500">
+          학생 성적 대시보드
+        </h1>
+        <p className="mt-2 mb-8 text-lg text-gray-400">
+          시작하려면 데이터 파일을 업로드하세요
+        </p>
+
+        <div 
+          className={`relative p-8 border-2 border-dashed rounded-lg cursor-pointer transition-colors duration-300 ${isDragging ? 'border-cyan-400 bg-gray-800' : 'border-gray-600 hover:border-cyan-500 hover:bg-gray-800/50'}`}
+          onDragEnter={handleDragEnter}
+          onDragLeave={handleDragLeave}
+          onDragOver={handleDragOver}
+          onDrop={handleDrop}
+          onClick={() => document.getElementById('file-input')?.click()}
+        >
+          <input 
+            type="file" 
+            id="file-input"
+            className="hidden"
+            accept=".csv,.txt,.dat"
+            onChange={handleFileChange} 
+          />
+          <div className="flex flex-col items-center justify-center space-y-4">
+            <svg className="w-12 h-12 text-gray-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 16.5V9.75m0 0l-3 3m3-3l3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z" />
+            </svg>
+            <p className="text-gray-300">여기에 파일을 드래그 앤 드롭하거나 클릭하여 선택하세요</p>
+            <p className="text-xs text-gray-500">지원되는 형식: CSV, TXT (공백 또는 쉼표로 구분)</p>
+          </div>
+        </div>
+
+        {error && <p className="mt-4 text-red-400 bg-red-900/50 px-4 py-2 rounded-md">{error}</p>}
+        
+        <div className="mt-8 text-left bg-gray-800 p-4 rounded-lg text-sm text-gray-400">
+          <h3 className="font-semibold text-gray-200 mb-2">파일 형식 안내:</h3>
+          <ul className="list-disc list-inside space-y-1">
+            <li>첫 번째 줄은 헤더(선택 사항)이거나 데이터로 시작할 수 있습니다.</li>
+            <li>각 데이터 줄은 6개의 열을 포함해야 합니다: <code className="text-cyan-400 text-xs">student_id hours_studied sleep_hour attendance previous_exam_score exam_score</code></li>
+            <li>열은 공백 또는 쉼표로 구분할 수 있습니다.</li>
+            <li>
+                예시:
+                <pre className="mt-2 bg-gray-900 p-2 rounded text-xs w-full">S001 8 8.8 72.1 45 30.2</pre>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default FileUpload;
